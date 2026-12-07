@@ -224,9 +224,11 @@ function initMap() {
 
   // OpenStreetMap's standard map: free, no key needed (the credit line must stay visible).
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors | Boundaries: NAMRIA, PSA, OCHA',
     maxZoom: 19
   }).addTo(map);
+
+  showTerritory();
 
   L.control.zoom({ position: 'bottomright' }).addTo(map);
 
@@ -235,6 +237,26 @@ function initMap() {
     maxClusterRadius: 60
   });
   map.addLayer(clusterGroup);
+}
+
+// ===== SwPUC TERRITORY =====
+// Fades everything outside the territory, outlines it, and keeps the map on it.
+function showTerritory() {
+  const world = [[-85, -180], [-85, 180], [85, 180], [85, -180]];
+  L.polygon([world, ...SWPUC_TERRITORY], {
+    stroke: false, fillColor: '#0f172a', fillOpacity: 0.72, interactive: false
+  }).addTo(map);
+  const outline = L.polygon(SWPUC_TERRITORY.map(ring => [ring]), {
+    color: '#f5a623', weight: 2, fill: false, interactive: false
+  }).addTo(map);
+
+  const bounds = outline.getBounds();
+  map.setMaxBounds(bounds.pad(0.35));
+  map.options.maxBoundsViscosity = 0.8;
+  const limitZoomOut = () => map.setMinZoom(Math.max(5, map.getBoundsZoom(bounds)));
+  map.fitBounds(bounds, { animate: false });
+  limitZoomOut();
+  map.on('resize', limitZoomOut);
 }
 
 // ===== MARKER ICON =====
