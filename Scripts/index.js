@@ -23,7 +23,9 @@ let refreshTimer   = null;
 let MISSIONS       = [];          // [{id, code, name}]
 let DISTRICT_MAP   = {};          // district_id → mission_id (for church view)
 const TITHES_YEARS = [2026, 2025];
-const DEFAULT_CHURCH_PHOTO = '/assets/images/default-church.png'; // Default placeholder image
+// Shown for any church or district with no photo, or whose photo fails to load.
+const DEFAULT_PHOTO = 'assets/logo/default-photo.png';
+const PHOTO_FALLBACK = `onerror="this.onerror=null;this.src='${DEFAULT_PHOTO}'"`;
 
 // ===== SUPABASE FETCH =====
 async function fetchFromSupabase(view) {
@@ -52,7 +54,7 @@ function normalizeDistrict(row) {
     address:      row.address           || '—',
     contact:      row.contact           || '—',
     lat, lng,
-    pastor_image: row.profile_photo_url || null,
+    pastor_image: row.profile_photo_url || DEFAULT_PHOTO,
     members:      assignedChurches,
     tithes:       0,
     sheets_url:   '#',
@@ -81,7 +83,7 @@ function normalizeChurch(row) {
     address:      row.address || '—',
     contact:      '—',
     lat, lng,
-    pastor_image: row.profile_photo_url || DEFAULT_CHURCH_PHOTO, // Use profile_photo_url or default
+    pastor_image: row.profile_photo_url || DEFAULT_PHOTO,
     members:      null,
     tithes:       null,
     sheets_url:   '#',
@@ -219,16 +221,12 @@ function initMap() {
   map = L.map('map', {
     center: [7.1907, 125.4553],
     zoom: 7,
+    maxZoom: 19,
     zoomControl: false
   });
 
-  // OpenStreetMap's standard map: free, no key needed (the credit line must stay visible).
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors | Boundaries: NAMRIA, PSA, OCHA',
-    maxZoom: 19
-  }).addTo(map);
-
   showTerritory();
+  addBasemap(map);
 
   L.control.zoom({ position: 'bottomright' }).addTo(map);
 
@@ -240,12 +238,8 @@ function initMap() {
 }
 
 // ===== SwPUC TERRITORY =====
-// Fades everything outside the territory, outlines it, and keeps the map on it.
+// Outlines the territory and keeps the map on it (basemap.js grays out the rest).
 function showTerritory() {
-  const world = [[-85, -180], [-85, 180], [85, 180], [85, -180]];
-  L.polygon([world, ...SWPUC_TERRITORY], {
-    stroke: false, fillColor: '#0f172a', fillOpacity: 0.72, interactive: false
-  }).addTo(map);
   const outline = L.polygon(SWPUC_TERRITORY.map(ring => [ring]), {
     color: '#f5a623', weight: 2, fill: false, interactive: false
   }).addTo(map);
@@ -262,7 +256,7 @@ function showTerritory() {
 // ===== MARKER ICON =====
 function createMarkerIcon(isActive = false, photo = null) {
   const imgContent = photo
-    ? `<img src="${photo}" alt="photo" />` // Use profile photo if available
+    ? `<img src="${photo}" alt="photo" ${PHOTO_FALLBACK} />` // Use profile photo if available
     : `<i class="fas fa-${currentView === 'district' ? 'map' : 'church'}"></i>`;
 
   return L.divIcon({
@@ -353,7 +347,7 @@ function updateSidebar(item) {
         <div class="church-card-header">
           <div class="church-avatar">
             ${item.pastor_image
-              ? `<img src="${item.pastor_image}" alt="${item.name}" />` // Display profile photo
+              ? `<img src="${item.pastor_image}" alt="${item.name}" ${PHOTO_FALLBACK} />` // Display profile photo
               : `<i class="fas fa-church"></i>`}
           </div>
           <div>
@@ -412,7 +406,7 @@ function updateSidebar(item) {
       <div class="church-card-header">
         <div class="church-avatar">
           ${item.pastor_image
-            ? `<img src="${item.pastor_image}" alt="${item.pastor}"/>`
+            ? `<img src="${item.pastor_image}" alt="${item.pastor}" ${PHOTO_FALLBACK}/>`
             : `<i class="fas fa-user"></i>`}
         </div>
         <div>
