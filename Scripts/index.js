@@ -8,7 +8,7 @@
 const ENDPOINTS = {
   district: `${SUPABASE_URL}/rest/v1/districts?select=id,mission_id,name,leader_name,address,contact,latitude,longitude,profile_photo_url,churches(count)`,
   // * so the map keeps working whether or not the treasurer_name column has been added
-  church:   `${SUPABASE_URL}/rest/v1/churches?select=*,districts(name,mission_id)`,
+  church:   `${SUPABASE_URL}/rest/v1/churches?select=*,districts(name,mission_id)&latitude=not.is.null&longitude=not.is.null`,
   missions: `${SUPABASE_URL}/rest/v1/missions?select=id,code,name`
 };
 
@@ -34,9 +34,15 @@ const PHOTO_FALLBACK = `onerror="this.onerror=null;this.src='${DEFAULT_PHOTO}'"`
 async function fetchFromSupabase(view) {
   const path = ENDPOINTS[view].replace(`${SUPABASE_URL}/rest/v1/`, '');
   console.log(`[Fetch] ${view}`);
-  const json = await supabaseFetch(path);
-  console.log(`[Data] ${view} rows received:`, json.length);
-  return json;
+  const rows = [];
+  const PAGE = 1000;   // Supabase returns at most 1000 rows at a time
+  for (;;) {
+    const page = await supabaseFetch(`${path}&order=id&limit=${PAGE}&offset=${rows.length}`);
+    rows.push(...page);
+    if (page.length < PAGE) break;
+  }
+  console.log(`[Data] ${view} rows received:`, rows.length);
+  return rows;
 }
 
 // ===== NORMALIZE — DISTRICT ROW =====
