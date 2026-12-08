@@ -14,6 +14,9 @@ const ENDPOINTS = {
 
 // ===== STATE =====
 let map, clusterGroup;
+let districtGroup;                 // pins of one opened district, never grouped into number bubbles
+let explodeRun     = 0;           // goes up to cancel a district animation that is still running
+let viewBeforeExplode = null;     // where the map was, to return to when going back to District
 let activeMarkerId = null;
 let currentView    = 'district';
 let activeMission  = null;        // null = All
@@ -46,6 +49,7 @@ function normalizeDistrict(row) {
   const assignedChurches = Array.isArray(row.churches) && row.churches[0]
     ? row.churches[0].count : 0;
   return {
+    type:         'district',
     id:           row.id,
     mission_id:   row.mission_id        || null,
     pastor:       row.leader_name       || '—',
@@ -75,6 +79,7 @@ function normalizeChurch(row) {
   const missionId    = row.districts?.mission_id || null;
   console.log(`[normalizeChurch] id:${row.id} | name:${row.name} | lat:${lat} | lng:${lng} | district:${districtName}`);
   return {
+    type:         'church',
     id:           row.id,
     mission_id:   missionId,
     pastor:       '—',          // churches table has no pastor column yet
@@ -93,18 +98,27 @@ function normalizeChurch(row) {
 
 // ===== VIEW TOGGLE =====
 function setupViewToggle() {
-  const buttons = document.querySelectorAll('.view-btn');
-  buttons.forEach(btn => {
+  document.querySelectorAll('.view-btn').forEach(btn => {
     btn.addEventListener('click', async () => {
       if (btn.dataset.view === currentView) return;
-      buttons.forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-      currentView    = btn.dataset.view;
-      activeMarkerId = null;
+      explodeRun++;
+      setView(btn.dataset.view);
+      document.getElementById('district-filter').value = '';
       resetSidebar();
+      if (viewBeforeExplode) {
+        map.closePopup();
+        map.flyTo(viewBeforeExplode.center, viewBeforeExplode.zoom, { duration: 0.8 });
+        viewBeforeExplode = null;
+      }
       await loadData();
     });
   });
+}
+
+function setView(view) {
+  currentView    = view;
+  activeMarkerId = null;
+  document.querySelectorAll('.view-btn').forEach(b => b.classList.toggle('active', b.dataset.view === view));
 }
 
 // ===== RESET SIDEBAR PLACEHOLDER =====
@@ -192,21 +206,29 @@ async function buildDistrictMap() {
 }
 
 // ===== LOAD & RENDER =====
+// Rows of one view that have a place on the map.
+async function fetchLocated(view) {
+  const rows = await fetchFromSupabase(view);
+  const data = rows.map(view === 'district' ? normalizeDistrict : normalizeChurch)
+    .filter(r => !isNaN(r.lat) && !isNaN(r.lng));
+  console.log(`[loadData] view:${view} | fetched:${rows.length} | valid:${data.length}`);
+  return data;
+}
+
 async function loadData() {
   clearInterval(refreshTimer);
   refreshTimer = setInterval(loadData, 60_000);
 
   try {
     showLoading(true);
-    const rows      = await fetchFromSupabase(currentView);
-    const normalize = currentView === 'district' ? normalizeDistrict : normalizeChurch;
-    const normalized = rows.map(normalize);
-    ALL_DATA     = normalized.filter(r => !isNaN(r.lat) && !isNaN(r.lng));
-    filteredData = [...ALL_DATA];
-    console.log(`[loadData] view:${currentView} | fetched:${rows.length} | valid:${ALL_DATA.length}`);
+    const view = currentView;
+    const data = await fetchLocated(view);
+    if (view !== currentView) return;   // the tab changed while loading
+    ALL_DATA = data;
     populateDistricts();
-    renderStats(ALL_DATA);
-    renderMarkers(ALL_DATA);
+    filteredData = filterData();   // keep the chosen mission, district and search on refresh
+    renderStats(filteredData);
+    renderMarkers(filteredData);
     renderRecentUpdates(ALL_DATA);
   } catch (err) {
     console.error('[loadData] Error:', err.message);
@@ -235,6 +257,7 @@ function initMap() {
     maxClusterRadius: 60
   });
   map.addLayer(clusterGroup);
+  districtGroup = L.layerGroup().addTo(map);
 }
 
 // ===== SwPUC TERRITORY =====
@@ -276,6 +299,9 @@ function createMarkerIcon(isActive = false, photo = null) {
 // ===== RENDER MARKERS =====
 function renderMarkers(data) {
   clusterGroup.clearLayers();
+  districtGroup.clearLayers();
+  const oneDistrict = currentView === 'church' && document.getElementById('district-filter').value;
+  const group = oneDistrict ? districtGroup : clusterGroup;
 
   data.forEach(item => {
     const marker = L.marker([item.lat, item.lng], {
@@ -296,19 +322,109 @@ function renderMarkers(data) {
     );
 
     marker.on('click', () => {
+      if (item.type === 'district') { explodeDistrict(item, marker); return; }
       activeMarkerId = item.id;
       updateSidebar(item);
       renderMarkers(data);
       map.flyTo([item.lat, item.lng], 14, { duration: 0.8 });
     });
 
-    clusterGroup.addLayer(marker);
+    group.addLayer(marker);
   });
+}
+
+// ===== DISTRICT → CHURCHES =====
+// Clicking a district opens the Church tab and bursts its churches out of the district's pin.
+async function explodeDistrict(item, marker) {
+  const run = ++explodeRun;
+  clearInterval(refreshTimer);   // start the minute again, so a refresh does not cover the animation
+  refreshTimer = setInterval(loadData, 60_000);
+  updateSidebar(item, false);
+  const origin = L.latLng(item.lat, item.lng);
+  shockwave(origin);
+
+  let churches;
+  try {
+    churches = await fetchLocated('church');
+  } catch (err) {
+    console.error('[explodeDistrict] Error:', err.message);
+    if (run === explodeRun) {
+      marker.setPopupContent('<div class="popup-title">Could not load the churches. Please try again.</div>').openPopup();
+    }
+    return;
+  }
+  if (run !== explodeRun) return;
+
+  const own = churches.filter(c => c.district === item.district);
+  if (!own.length) {
+    marker.setPopupContent(`
+      <div class="popup-title">${item.name}</div>
+      <div class="popup-sub">None of its churches have a map location yet.</div>`).openPopup();
+    return;
+  }
+
+  // Switch to the Church tab, showing only this district
+  map.closePopup();
+  viewBeforeExplode = { center: map.getCenter(), zoom: map.getZoom() };
+  setView('church');
+  ALL_DATA = churches;
+  document.getElementById('search-input').value = '';
+  populateDistricts();
+  document.getElementById('district-filter').value = item.district;
+  filteredData = filterData();
+  renderStats(filteredData);
+  renderRecentUpdates(filteredData);
+
+  // Keep only the district's pin while the map moves, then burst
+  clusterGroup.clearLayers();
+  districtGroup.clearLayers();
+  L.marker(origin, { icon: createMarkerIcon(true, item.pastor_image), interactive: false }).addTo(districtGroup);
+  const bounds = L.latLngBounds([origin, ...own.map(c => [c.lat, c.lng])]);
+  await new Promise(done => {
+    map.stop();                  // end any movement from the click, so only this one is waited for
+    map.once('moveend', done);
+    setTimeout(done, 2500);      // in case the map never reports that it stopped
+    map.flyToBounds(bounds, { paddingTopLeft: [60, 120], paddingBottomRight: [60, 50], maxZoom: 15, duration: 0.8 });
+  });
+  if (run !== explodeRun) return;
+
+  renderMarkers(filteredData);
+  burstFrom(origin);
+}
+
+const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// Each pin flies from the district's spot to its own, one shortly after another.
+function burstFrom(origin) {
+  if (reducedMotion()) return;
+  shockwave(origin);
+  const from = map.latLngToLayerPoint(origin);
+  let i = 0;
+  districtGroup.eachLayer(m => {
+    const pin = m.getElement()?.querySelector('.pastor-pin');
+    if (!pin) return;
+    const d = from.subtract(map.latLngToLayerPoint(m.getLatLng()));
+    pin.animate([
+      { transform: `translate(${d.x}px, ${d.y}px) scale(0.2)`, opacity: 0 },
+      { opacity: 1, offset: 0.25 },
+      { transform: 'translate(0, 0) scale(1)', opacity: 1 }
+    ], { duration: 750, delay: i++ * 45, easing: 'cubic-bezier(0.2, 1.35, 0.4, 1)', fill: 'backwards' });
+  });
+}
+
+// A ring that spreads out from a point on the map.
+function shockwave(latlng) {
+  if (reducedMotion()) return;
+  const ring = L.marker(latlng, {
+    interactive: false, keyboard: false, zIndexOffset: -1000,
+    icon: L.divIcon({ className: '', html: '<div class="shockwave"></div>', iconSize: [0, 0] })
+  }).addTo(map);
+  setTimeout(() => ring.remove(), 800);
 }
 
 // ===== TITHES FETCH & CALCULATION =====
 async function getTithesFilter(item) {
-  if (currentView === 'district') {
+  if (item.type === 'district') {
     const churches = await supabaseFetch(`churches?select=id&district_id=eq.${item.id}`);
     if (!churches.length) return null;
     return `church_id=in.(${churches.map(c => c.id).join(',')})`;
@@ -337,11 +453,11 @@ async function fetchFinanceTotal(table, baseFilter, year) {
 
 
 // ===== SIDEBAR UPDATE =====
-function updateSidebar(item) {
+function updateSidebar(item, openOnPhone = true) {
   const panel = document.getElementById('church-detail');
 
   // ---- CHURCH VIEW ----
-  if (currentView === 'church') {
+  if (item.type === 'church') {
     panel.innerHTML = `
       <div class="church-card">
         <div class="church-card-header">
@@ -371,7 +487,7 @@ function updateSidebar(item) {
         </div>
       </div>`;
 
-    if (window.innerWidth <= 640) {
+    if (openOnPhone && window.innerWidth <= 640) {
       document.getElementById('sidebar').classList.add('open');
       document.getElementById('sidebar-backdrop').classList.add('visible');
     }
@@ -463,7 +579,7 @@ function updateSidebar(item) {
   document.getElementById('tithes-card').addEventListener('click', () => openFinanceModal('tithes', item));
   document.getElementById('offerings-card').addEventListener('click', () => openFinanceModal('offerings', item));
 
-  if (window.innerWidth <= 640) {
+  if (openOnPhone && window.innerWidth <= 640) {
     document.getElementById('sidebar').classList.add('open');
     document.getElementById('sidebar-backdrop').classList.add('visible');
   }
@@ -517,18 +633,23 @@ function setupSearch() {
   document.getElementById('search-input').addEventListener('input', applyFilters);
 }
 
-function applyFilters() {
+function filterData() {
   const query    = document.getElementById('search-input').value.toLowerCase().trim();
   const district = document.getElementById('district-filter').value;
-
-  activeMarkerId = null;
-
-  filteredData = ALL_DATA.filter(c => {
+  return ALL_DATA.filter(c => {
     const matchSearch   = !query         || c.pastor.toLowerCase().includes(query);
     const matchDistrict = !district      || c.district === district;
     const matchMission  = !activeMission || c.mission_id === activeMission;
     return matchSearch && matchDistrict && matchMission;
   });
+}
+
+function applyFilters() {
+  const query = document.getElementById('search-input').value.trim();
+
+  explodeRun++;
+  activeMarkerId = null;
+  filteredData   = filterData();
 
   renderMarkers(filteredData);
   renderStats(filteredData);

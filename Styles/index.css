@@ -453,6 +453,16 @@ body {
   border-top-color: #f59e0b;
 }
 
+/* Ring that spreads out when a district opens into its churches */
+.shockwave {
+  position: absolute; left: -70px; top: -70px;
+  width: 140px; height: 140px; border-radius: 50%;
+  border: 4px solid #f5a623; background: rgba(245, 166, 35, 0.2);
+  pointer-events: none;
+  animation: shockwave 0.75s ease-out forwards;
+}
+@keyframes shockwave { from { transform: scale(0.1); opacity: 1; } to { transform: scale(1.6); opacity: 0; } }
+
 /* Cluster override */
 .marker-cluster-small, .marker-cluster-medium, .marker-cluster-large {
   background-color: rgba(59, 130, 246, 0.2) !important;
