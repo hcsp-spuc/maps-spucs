@@ -7,8 +7,8 @@
 // ===== ENDPOINTS =====
 const ENDPOINTS = {
   district: `${SUPABASE_URL}/rest/v1/districts?select=id,mission_id,name,leader_name,address,contact,latitude,longitude,profile_photo_url,churches(count)`,
-  // Added profile_photo_url to the church endpoint
-  church:   `${SUPABASE_URL}/rest/v1/churches?select=id,district_id,name,address,latitude,longitude,profile_photo_url,districts(name,mission_id)`,
+  // * so the map keeps working whether or not the treasurer_name column has been added
+  church:   `${SUPABASE_URL}/rest/v1/churches?select=*,districts(name,mission_id)`,
   missions: `${SUPABASE_URL}/rest/v1/missions?select=id,code,name`
 };
 
@@ -84,6 +84,7 @@ function normalizeChurch(row) {
     mission_id:   missionId,
     pastor:       '—',          // churches table has no pastor column yet
     name:         row.name    || '—',
+    treasurer:    row.treasurer_name || '—',
     district:     districtName,
     address:      row.address || '—',
     contact:      '—',
@@ -484,8 +485,13 @@ function updateSidebar(item, openOnPhone = true) {
             <label>TITHES</label>
             <span id="church-tithes-value">Loading...</span>
           </div>
+          <div class="info-item">
+            <label>Treasurer</label>
+            <span id="church-treasurer"></span>
+          </div>
         </div>
       </div>`;
+    document.getElementById('church-treasurer').textContent = item.treasurer;
 
     if (openOnPhone && window.innerWidth <= 640) {
       document.getElementById('sidebar').classList.add('open');
