@@ -292,10 +292,42 @@ function createMarkerIcon(isActive = false, photo = null) {
       </div>`,
     iconSize:    [48, 58],
     iconAnchor:  [24, 58],
-    popupAnchor: [0, -62]
+    popupAnchor: [0, -62],
+    tooltipAnchor: [26, -34]
   });
 }
 
+// ===== HOVER CARD =====
+// Small details shown while the mouse is over a pin. Phones have no hover, so they skip it.
+const canHover = () => window.matchMedia('(hover: hover)').matches;
+
+function hoverCard(item) {
+  const card = document.createElement('div');
+  const line = (cls, icon, text) => {
+    if (!text || text === '—') return;
+    const el = document.createElement('div');
+    el.className = cls;
+    if (icon) {
+      const i = document.createElement('i');
+      i.className = `fas fa-${icon}`;
+      el.append(i);
+    }
+    el.append(text);
+    card.append(el);
+  };
+
+  if (item.type === 'district') {
+    line('popup-title', '', item.pastor === '—' ? item.name : item.pastor);
+    if (item.pastor !== '—') line('popup-sub', 'map', item.name);
+    const n = Number(item.members);
+    line('popup-sub', 'church', `${n} ${n === 1 ? 'church' : 'churches'}`);
+  } else {
+    line('popup-title', '', item.name);
+    line('popup-sub', 'map', item.district);
+    line('popup-sub', 'user', item.treasurer === '—' ? '' : `Treasurer: ${item.treasurer}`);
+  }
+  return card;
+}
 
 // ===== RENDER MARKERS =====
 function renderMarkers(data) {
@@ -321,6 +353,11 @@ function renderMarkers(data) {
           <div class="popup-sub"><i class="fas fa-map-pin" style="margin-right:4px"></i>${item.district}</div>`,
       { maxWidth: 220 }
     );
+
+    if (canHover()) {
+      marker.bindTooltip(hoverCard(item), { className: 'hover-card', direction: 'auto', opacity: 1 });
+      marker.on('popupopen tooltipopen', () => { if (marker.isPopupOpen()) marker.closeTooltip(); });   // never both
+    }
 
     marker.on('click', () => {
       if (item.type === 'district') { explodeDistrict(item, marker); return; }

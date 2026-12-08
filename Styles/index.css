@@ -389,6 +389,18 @@ body {
 .popup-status.online { color: var(--online); }
 .popup-status.offline { color: var(--offline); }
 
+/* Small card shown while the mouse is over a pin */
+.leaflet-tooltip.hover-card {
+  width: max-content; max-width: 240px; white-space: normal;
+  padding: 10px 12px;
+  background: #fff; color: #333;
+  border: 1px solid rgba(0,0,0,0.12); border-radius: 10px;
+  box-shadow: 0 6px 20px rgba(0,0,0,0.2);
+  font-family: 'Inter', sans-serif;
+}
+.hover-card .popup-sub { margin-top: 3px; padding-left: 20px; text-indent: -20px; }
+.hover-card .popup-sub i { width: 14px; margin-right: 6px; text-align: center; text-indent: 0; color: var(--accent); }
+
 /* ===== PASTOR PHOTO PIN MARKER ===== */
 .pastor-pin {
   display: flex;
